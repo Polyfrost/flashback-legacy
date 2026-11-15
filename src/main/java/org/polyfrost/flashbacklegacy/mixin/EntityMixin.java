@@ -23,7 +23,6 @@ public abstract class EntityMixin {
         cir.setReturnValue(self.world.getEntity(server.localPlayerId()) instanceof PlayerEntity recorded ? self.isInvisibleTo(recorded) : self.isInvisible());
     }
 
-    // MixinExtras instead of @Redirect so other mods' redirects of this NEW (e.g. sarcio fastRandom) still apply.
     @ModifyExpressionValue(method = "<init>", at = @At(value = "NEW", target = "java/util/Random"))
     private Random flashback$exportRandom(Random original) {
         return EditorUi.entityRandom((Entity) (Object) this, original);

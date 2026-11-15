@@ -85,6 +85,7 @@ public abstract class ExportJobMixin {
     @Unique private double flashback$audioSamples;
     @Unique private ImageFrame flashback$depthFrame;
 
+    @SuppressWarnings("checkstyle:NoOverwrite") // TODO: needed?
     @Overwrite
     public void run() {
         ReplayServer replayServer = Flashback.getReplayServer();

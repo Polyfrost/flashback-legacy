@@ -132,6 +132,7 @@ public abstract class RecorderMixin {
         throw new AssertionError();
     }
 
+    @SuppressWarnings("checkstyle:NoOverwrite") // TODO: needed?
     @Overwrite
     public void writeSnapshot(boolean asActualSnapshot) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -228,6 +229,7 @@ public abstract class RecorderMixin {
         lastLocalPlayer = null;
     }
 
+    @SuppressWarnings("checkstyle:NoOverwrite") // TODO: needed?
     @Overwrite
     private void writeLocalData() {
         LocalClientPlayerEntity player = Minecraft.getInstance().player;
@@ -301,6 +303,7 @@ public abstract class RecorderMixin {
         if (!packets.isEmpty()) asyncReplaySaver.writeGamePackets(gamePacketCodec, packets);
     }
 
+    @SuppressWarnings("checkstyle:NoOverwrite") // TODO: needed?
     @Overwrite
     private void writeEntityPositions() {
         ClientWorld world = Minecraft.getInstance().world;
@@ -338,6 +341,7 @@ public abstract class RecorderMixin {
         });
     }
 
+    @SuppressWarnings("checkstyle:NoOverwrite") // TODO: needed?
     @Overwrite
     private void writeCreateLocalPlayer() {
         Minecraft minecraft = Minecraft.getInstance();

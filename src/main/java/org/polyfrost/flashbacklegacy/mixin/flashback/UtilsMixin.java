@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.Overwrite;
 
 @Mixin(value = Utils.class, remap = false)
 public abstract class UtilsMixin {
+    @SuppressWarnings("checkstyle:NoOverwrite") // TODO: needed?
     @Overwrite
     public static boolean isComponentEmpty(Component component) {
         return ChatFormatting.stripFormatting(component.getString()).isEmpty();

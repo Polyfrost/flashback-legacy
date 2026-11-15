@@ -1,18 +1,17 @@
 package org.polyfrost.flashbacklegacy.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.server.MinecraftServer;
 import org.polyfrost.flashbacklegacy.playback.LegacyReplayServer;
 import org.polyfrost.flashbacklegacy.shim.net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MinecraftServer.class)
 public abstract class MinecraftServerMixin {
-    @ModifyConstant(method = "run", constant = @Constant(longValue = 50L))
+    @ModifyExpressionValue(method = "run", at = @At(value = "CONSTANT", args = "longValue=50L"))
     private long flashback$tickMillis(long millis) {
         return (Object) this instanceof LegacyReplayServer server ? server.tickMillis() : millis;
     }
