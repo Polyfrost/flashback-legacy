@@ -275,12 +275,13 @@ public class LegacyReplayServer extends IntegratedServer {
             reader.playSnapshot(this);
         } finally {
             bridge.isProcessingSnapshot = false;
+            reusableChunks.forEach(this::clearChunk);
+            reusableChunks.clear();
+            List<UUID> stale = new ArrayList<>(staleListed);
+            staleListed.clear();
+            unlistPlayers(stale);
         }
-        reusableChunks.forEach(this::clearChunk);
-        reusableChunks.clear();
         forgetClearedChunks();
-        unlistPlayers(staleListed);
-        staleListed.clear();
         bridge.updateRtc();
         cameras.forEach((viewer, uuid) -> {
             Entity target = world().getEntity(uuid);
@@ -460,10 +461,11 @@ public class LegacyReplayServer extends IntegratedServer {
             }
             case PlayerInfoS2CPacket p -> {
                 List<PlayerInfoS2CPacket.Entry> known = new ArrayList<>();
+                boolean viewers = getPlayerManager().getCount() > 0;
                 for (PlayerInfoS2CPacket.Entry entry : p.getEntries()) {
                     UUID uuid = entry.getProfile().getId();
                     if (p.getAction() == PlayerInfoS2CPacket.Action.ADD_PLAYER) {
-                        if (staleListed.remove(uuid) && entry.getProfile().equals(profiles.get(uuid))) known.add(entry);
+                        if (staleListed.remove(uuid) && viewers && sameProfile(entry.getProfile(), profiles.get(uuid))) known.add(entry);
                         profiles.put(uuid, entry.getProfile());
                         listed.add(uuid);
                     } else if (p.getAction() == PlayerInfoS2CPacket.Action.REMOVE_PLAYER) {
@@ -475,6 +477,7 @@ public class LegacyReplayServer extends IntegratedServer {
                 if (!p.getEntries().isEmpty()) broadcast(p, true);
                 if (!known.isEmpty()) {
                     broadcast(playerInfoUpdate(PlayerInfoS2CPacket.Action.UPDATE_GAME_MODE, known), true);
+                    broadcast(playerInfoUpdate(PlayerInfoS2CPacket.Action.UPDATE_PING, known), true);
                     broadcast(playerInfoUpdate(PlayerInfoS2CPacket.Action.UPDATE_DISPLAY_NAME, known), true);
                 }
             }
@@ -632,16 +635,34 @@ public class LegacyReplayServer extends IntegratedServer {
         buf.writeVarInt(entries.size());
         for (PlayerInfoS2CPacket.Entry entry : entries) {
             buf.writeUuid(entry.getProfile().getId());
-            if (action == PlayerInfoS2CPacket.Action.UPDATE_GAME_MODE) {
-                buf.writeVarInt(entry.getGameMode().getId());
-            } else {
-                buf.writeBoolean(entry.getDisplayName() != null);
-                if (entry.getDisplayName() != null) buf.writeText(entry.getDisplayName());
+            switch (action) {
+                case UPDATE_GAME_MODE -> buf.writeVarInt(entry.getGameMode().getId());
+                case UPDATE_PING -> buf.writeVarInt(entry.getPing());
+                case UPDATE_DISPLAY_NAME -> {
+                    buf.writeBoolean(entry.getDisplayName() != null);
+                    if (entry.getDisplayName() != null) buf.writeText(entry.getDisplayName());
+                }
+                default -> throw new IllegalArgumentException(action.name());
             }
         }
         PlayerInfoS2CPacket packet = new PlayerInfoS2CPacket();
         packet.read(buf);
         return packet;
+    }
+
+    private static boolean sameProfile(GameProfile a, GameProfile b) {
+        if (b == null || !a.equals(b) || a.getProperties().size() != b.getProperties().size()) return false;
+        for (Property property : a.getProperties().values()) {
+            boolean found = false;
+            for (Property other : b.getProperties().get(property.getName())) {
+                if (property.getValue().equals(other.getValue()) && Objects.equals(property.getSignature(), other.getSignature())) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
+        }
+        return true;
     }
 
     private void clearScoreboard() throws IOException {
@@ -732,10 +753,10 @@ public class LegacyReplayServer extends IntegratedServer {
         Arrays.fill(chunk.getSections(), null);
     }
 
-    private static long hash(byte[] data) {
+    private static long hash(byte[] data, int sections) {
         CRC32 crc = new CRC32();
         crc.update(data);
-        return (long) Arrays.hashCode(data) << 32 | crc.getValue();
+        return (long) (31 * Arrays.hashCode(data) + sections) << 32 | crc.getValue();
     }
 
     private void forgetClearedChunks() {
@@ -868,7 +889,7 @@ public class LegacyReplayServer extends IntegratedServer {
         if (full && sections == 0) return;
         ServerWorld world = world();
         WorldChunk chunk = world.getChunkAt(x, z);
-        long hash = hash(data);
+        long hash = full ? hash(data, sections) : 0;
         if (reusableChunks.remove(chunk)) {
             if (full && Long.valueOf(hash).equals(chunkHashes.get(chunk))) {
                 recordedChunks.add(chunk);
