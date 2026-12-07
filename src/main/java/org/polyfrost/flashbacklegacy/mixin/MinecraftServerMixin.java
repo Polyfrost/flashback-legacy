@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MinecraftServer.class)
 public abstract class MinecraftServerMixin {
-    @ModifyExpressionValue(method = "run", at = @At(value = "CONSTANT", args = "longValue=50L"))
+    @ModifyExpressionValue(method = "run", at = @At(value = "CONSTANT", args = "longValue=50"))
     private long flashback$tickMillis(long millis) {
         return (Object) this instanceof LegacyReplayServer server ? server.tickMillis() : millis;
     }
