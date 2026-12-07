@@ -191,6 +191,12 @@ public abstract class GameRendererMixin {
         AccurateEntityPositionHandler.apply(shim.get$level(), runsNormally -> tickDelta);
     }
 
+    @WrapWithCondition(method = "render(IFJ)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/GameRenderer;renderClouds(Lnet/minecraft/client/render/world/WorldRenderer;FI)V"))
+    private boolean flashback$clouds(GameRenderer renderer, WorldRenderer worldRenderer, float tickDelta, int anaglyphPass) {
+        ReplayVisuals visuals = EditorUi.visuals();
+        return visuals == null || visuals.renderSky;
+    }
+
     @ModifyExpressionValue(method = "render(FJ)V", at = @At(value = "FIELD", target = "Lnet/minecraft/client/options/GameOptions;mouseSensitivity:F", opcode = Opcodes.GETFIELD))
     private float flashback$sensitivity(float sensitivity) {
         ReplayVisuals visuals = EditorUi.visuals();
