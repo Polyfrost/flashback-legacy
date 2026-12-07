@@ -8,7 +8,6 @@
   "license": "All-Rights-Reserved",
   "environment": "client",
   "entrypoints": {
-    "preLaunch": ["org.polyfrost.flashbacklegacy.FlashbackLegacy"],
     "client": ["org.polyfrost.flashbacklegacy.FlashbackLegacyClient"]
   },
   "mixins": ["flashback_legacy.mixins.json"],

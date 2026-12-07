@@ -1,14 +1,15 @@
 package org.polyfrost.flashbacklegacy;
 
 import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.fabricmc.loader.api.metadata.CustomValue;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.objectweb.asm.tree.ClassNode;
 import org.polyfrost.flashbacklegacy.patch.FlashbackPatcher;
 import org.polyfrost.flashbacklegacy.patch.ShimStubs;
-import org.spongepowered.asm.mixin.Mixins;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 import java.io.IOException;
 import java.net.URI;
@@ -23,15 +24,30 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Set;
 
-public final class FlashbackLegacy implements PreLaunchEntrypoint {
+public final class FlashbackLegacy implements IMixinConfigPlugin {
     public static final String MOD_ID = "flashback_legacy";
     public static final Logger LOGGER = LogManager.getLogger("Flashback Legacy");
 
     public static boolean flashbackLoaded;
 
+    private static final List<String> FLASHBACK_MIXINS = List.of(
+            "flashback.AsyncFileDialogsMixin",
+            "flashback.RecoverRecordingsScreenAccessor",
+            "flashback.ReplayCombinerMixin",
+            "flashback.SaveReplayScreenInvoker",
+            "flashback.FilePlayerSkinAccessor",
+            "flashback.ExportJobMixin",
+            "flashback.FlashbackMixin",
+            "flashback.RecorderMixin",
+            "flashback.ReplayUIMixin",
+            "flashback.UtilsMixin"
+    );
+
     @Override
-    public void onPreLaunch() {
+    public void onLoad(String mixinPackage) {
         CustomValue.CvObject target = FabricLoader.getInstance().getModContainer(MOD_ID).orElseThrow()
                 .getMetadata().getCustomValue(MOD_ID + ":target").getAsObject();
         String version = target.get("version").getAsString();
@@ -55,11 +71,37 @@ public final class FlashbackLegacy implements PreLaunchEntrypoint {
                 FabricLauncherBase.getLauncher().addToClassPath(path);
             }
             FabricLauncherBase.getLauncher().addToClassPath(ShimStubs.generate(out, FlashbackLegacy.class.getClassLoader()));
-            Mixins.addConfiguration(MOD_ID + ".flashback.mixins.json");
             flashbackLoaded = true;
         } catch (IOException e) {
             LOGGER.error("Failed to patch Flashback", e);
         }
+    }
+
+    @Override
+    public String getRefMapperConfig() {
+        return null;
+    }
+
+    @Override
+    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        return true;
+    }
+
+    @Override
+    public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
+    }
+
+    @Override
+    public List<String> getMixins() {
+        return flashbackLoaded ? FLASHBACK_MIXINS : null;
+    }
+
+    @Override
+    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+    }
+
+    @Override
+    public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
     }
 
     private static Path findJar(Path dir, String sha1) throws IOException {
