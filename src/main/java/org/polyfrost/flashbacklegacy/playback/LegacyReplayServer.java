@@ -558,13 +558,13 @@ public class LegacyReplayServer extends IntegratedServer {
                 BlockEntity blockEntity = world.getBlockEntity(p.getPos());
                 if (blockEntity == null) return;
                 blockEntity.readNbt(p.getNbt());
-                chunkHashes.remove(ChunkPos.toLong(p.getPos().getX() >> 4, p.getPos().getZ() >> 4));
+                if (!bridge.isProcessingSnapshot) chunkHashes.remove(ChunkPos.toLong(p.getPos().getX() >> 4, p.getPos().getZ() >> 4));
                 world.getChunkMap().onBlockChanged(p.getPos());
             }
             case SignUpdateS2CPacket p -> {
                 if (!(world.getBlockEntity(p.getPos()) instanceof SignBlockEntity sign)) return;
                 System.arraycopy(p.getLines(), 0, sign.lines, 0, sign.lines.length);
-                chunkHashes.remove(ChunkPos.toLong(p.getPos().getX() >> 4, p.getPos().getZ() >> 4));
+                if (!bridge.isProcessingSnapshot) chunkHashes.remove(ChunkPos.toLong(p.getPos().getX() >> 4, p.getPos().getZ() >> 4));
                 world.getChunkMap().onBlockChanged(p.getPos());
             }
             case MapDataS2CPacket p -> broadcast(p, true);
@@ -788,6 +788,7 @@ public class LegacyReplayServer extends IntegratedServer {
 
     private void changeDimension(int dim) {
         if (dim == dimension) return;
+        chunkHashes.clear();
         ServerWorld from = world(), to = getWorld(dim);
         Entity local = from.getEntity(localPlayerId);
         clearEntities(from);
