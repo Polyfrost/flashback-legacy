@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "org.polyfrost.flashbacklegacy.mixin",
+  "plugin": "org.polyfrost.flashbacklegacy.FlashbackLegacy",
   "compatibilityLevel": "JAVA_25",
   "client": [
     "ClientChunkCacheAccessor",
