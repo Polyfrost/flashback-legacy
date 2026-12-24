@@ -1,5 +1,7 @@
 package org.polyfrost.flashbacklegacy.playback;
 
+import com.google.common.hash.HashCode;
+import com.google.common.hash.Hashing;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -34,6 +36,7 @@ import net.minecraft.server.integrated.IntegratedServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.GameRules;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldSettings;
@@ -85,7 +88,8 @@ public class LegacyReplayServer extends IntegratedServer {
     private final Map<UUID, GameProfile> profiles = new HashMap<>();
     private final Set<UUID> listed = new HashSet<>();
     private final List<Packet<?>> joinPackets = new ArrayList<>();
-    private final Set<WorldChunk> recordedChunks = new HashSet<>(), clearedChunks = new HashSet<>();
+    private final Set<WorldChunk> recordedChunks = new HashSet<>(), clearedChunks = new HashSet<>(), reusableChunks = new HashSet<>();
+    private final Map<Long, HashCode> chunkHashes = new HashMap<>();
     private final Set<String> teams = new HashSet<>(), objectives = new HashSet<>();
     private final Map<ServerPlayerEntity, UUID> cameras = new HashMap<>();
     private final ItemStack[] hotbar = new ItemStack[9];
@@ -273,6 +277,8 @@ public class LegacyReplayServer extends IntegratedServer {
             reader.playSnapshot(this);
         } finally {
             bridge.isProcessingSnapshot = false;
+            reusableChunks.forEach(this::clearChunk);
+            reusableChunks.clear();
         }
         forgetClearedChunks();
         bridge.updateRtc();
@@ -528,19 +534,27 @@ public class LegacyReplayServer extends IntegratedServer {
             case SoundEventS2CPacket p -> broadcast(p, false);
             case WorldEventS2CPacket p -> broadcast(p, false);
             case ParticleS2CPacket p -> broadcast(p, false);
-            case ExplosionS2CPacket p -> broadcast(p, false);
-            case BlockEventS2CPacket p -> broadcast(p, false);
+            case ExplosionS2CPacket p -> {
+                p.getDamagedBlocks().forEach(this::forgetHashesAround);
+                broadcast(p, false);
+            }
+            case BlockEventS2CPacket p -> {
+                forgetHashesAround(p.getPos());
+                broadcast(p, false);
+            }
             case BlockMiningProgressS2CPacket p -> broadcast(p, false);
             case AddGlobalEntityS2CPacket p -> broadcast(p, false);
             case BlockEntityUpdateS2CPacket p -> {
                 BlockEntity blockEntity = world.getBlockEntity(p.getPos());
                 if (blockEntity == null) return;
                 blockEntity.readNbt(p.getNbt());
+                if (!bridge.isProcessingSnapshot) chunkHashes.remove(ChunkPos.toLong(p.getPos().getX() >> 4, p.getPos().getZ() >> 4));
                 world.getChunkMap().onBlockChanged(p.getPos());
             }
             case SignUpdateS2CPacket p -> {
                 if (!(world.getBlockEntity(p.getPos()) instanceof SignBlockEntity sign)) return;
                 System.arraycopy(p.getLines(), 0, sign.lines, 0, sign.lines.length);
+                if (!bridge.isProcessingSnapshot) chunkHashes.remove(ChunkPos.toLong(p.getPos().getX() >> 4, p.getPos().getZ() >> 4));
                 world.getChunkMap().onBlockChanged(p.getPos());
             }
             case MapDataS2CPacket p -> broadcast(p, true);
@@ -682,11 +696,32 @@ public class LegacyReplayServer extends IntegratedServer {
 
     private void clearChunks() {
         for (WorldChunk chunk : recordedChunks) {
-            new ArrayList<>(chunk.getBlockEntities().keySet()).forEach(chunk.getWorld()::removeBlockEntity);
-            Arrays.fill(chunk.getSections(), null);
+            if (bridge.isProcessingSnapshot && !exporting() && chunkHashes.containsKey(key(chunk)) && chunk.getBlockEntities().isEmpty()) reusableChunks.add(chunk);
+            else clearChunk(chunk);
         }
         clearedChunks.addAll(recordedChunks);
         recordedChunks.clear();
+    }
+
+    private void clearChunk(WorldChunk chunk) {
+        chunkHashes.remove(key(chunk));
+        new ArrayList<>(chunk.getBlockEntities().keySet()).forEach(chunk.getWorld()::removeBlockEntity);
+        Arrays.fill(chunk.getSections(), null);
+    }
+
+    private static long key(WorldChunk chunk) {
+        return ChunkPos.toLong(chunk.chunkX, chunk.chunkZ);
+    }
+
+    private static HashCode hash(byte[] data, int sections) {
+        return Hashing.sha256().newHasher().putInt(sections).putBytes(data).hash();
+    }
+
+    private void forgetHashesAround(BlockPos pos) {
+        int x = pos.getX() >> 4, z = pos.getZ() >> 4;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) chunkHashes.remove(ChunkPos.toLong(x + dx, z + dz));
+        }
     }
 
     private void forgetClearedChunks() {
@@ -703,6 +738,9 @@ public class LegacyReplayServer extends IntegratedServer {
 
     private void changeDimension(int dim) {
         if (dim == dimension) return;
+        reusableChunks.forEach(this::clearChunk);
+        reusableChunks.clear();
+        chunkHashes.clear();
         ServerWorld from = world(), to = getWorld(dim);
         Entity local = from.getEntity(localPlayerId);
         clearEntities(from);
@@ -819,8 +857,18 @@ public class LegacyReplayServer extends IntegratedServer {
         if (full && sections == 0) return;
         ServerWorld world = world();
         WorldChunk chunk = world.getChunkAt(x, z);
+        HashCode hash = full ? hash(data, sections) : null;
+        if (reusableChunks.remove(chunk)) {
+            if (full && hash.equals(chunkHashes.get(key(chunk)))) {
+                recordedChunks.add(chunk);
+                return;
+            }
+            if (!full) clearChunk(chunk);
+        }
         if (full) new ArrayList<>(chunk.getBlockEntities().keySet()).forEach(world::removeBlockEntity);
         chunk.update(data, sections, full);
+        if (full) chunkHashes.put(key(chunk), hash);
+        else forgetHashesAround(new BlockPos(x << 4, 0, z << 4));
         recordedChunks.add(chunk);
         resendChunk(x, z);
     }
@@ -828,6 +876,8 @@ public class LegacyReplayServer extends IntegratedServer {
     private void setBlock(BlockPos pos, BlockState state) {
         ServerWorld world = world();
         WorldChunk chunk = world.getChunkAt(pos.getX() >> 4, pos.getZ() >> 4);
+        if (reusableChunks.remove(chunk)) clearChunk(chunk);
+        forgetHashesAround(pos);
         recordedChunks.add(chunk);
         WorldChunkSection[] sections = chunk.getSections();
         int index = pos.getY() >> 4;
