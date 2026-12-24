@@ -86,7 +86,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.FutureTask;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
-@Mixin(value = Recorder.class, remap = false)
+@Mixin(value = Recorder.class, remap = false, priority = 999)
 public abstract class RecorderMixin {
     @Shadow
     @Final
